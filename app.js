@@ -108,6 +108,7 @@ function plan(){
     return s;
   });
 }
+const slotStartMin = slot => toMin((S && S.crawl && S.crawl.start) || '15:30') + 30 * Math.min(slot - 1, 6) + 45 * Math.max(0, slot - 7);
 const myCheckins = () => (S && S.checkins || []).filter(c => c.mine);
 const myAt = slot => myCheckins().find(c => c.slot === slot);
 function dayInfo(){
@@ -138,10 +139,11 @@ function wallHTML(opts){
     const swing = opts.animate && open && !seen.has(slot);
     const checked = !!myAt(slot);
     const label = open ? (pub ? esc(pub.name) : 'Open') : esc(shortDay(D[slot - 1]));
+    const at = open && pub ? `<b class="at">${hm(slotStartMin(slot))}</b>` : '';
     const inside = pub && pub.photo_url ? `<img src="${esc(pub.photo_url)}" alt="" loading="lazy" onerror="this.remove()">` : '';
-    h += `<button type="button" class="door${open ? ' is-open' : ''}${isToday ? ' is-today' : ''}${swing ? ' swing' : ''}${checked ? ' is-checked' : ''}" ${open && opts.names ? `data-pub-slot="${slot}"` : 'disabled'} aria-label="${open ? (pub ? 'Door ' + slot + ': ' + esc(pub.name) : 'Door ' + slot + ', open') : 'Door ' + slot + ', opens ' + esc(longDay(D[slot - 1]))}">
+    h += `<button type="button" class="door${open ? ' is-open' : ''}${isToday ? ' is-today' : ''}${swing ? ' swing' : ''}${checked ? ' is-checked' : ''}" ${open && opts.names ? `data-pub-slot="${slot}"` : 'disabled'} aria-label="${open ? (pub ? 'Door ' + slot + ': ' + esc(pub.name) + ', ' + hm(slotStartMin(slot)) + ' on the night' : 'Door ' + slot + ', open') : 'Door ' + slot + ', opens ' + esc(longDay(D[slot - 1]))}">
       <span class="surround"><span class="fan">${fanSVG(open, (opts.id || 'w') + slot)}</span><span class="frame"><span class="inside">${inside}</span><span class="leaf">${leafSVG(slot, opts.id || 'w')}</span></span></span>
-      <span class="step">${label}</span></button>`;
+      <span class="step">${label}${at}</span></button>`;
   }
   return h + '</div>';
 }
@@ -268,6 +270,8 @@ function mediaHTML(p){
 }
 function pubBody(p, kicker){
   const chips = [];
+  const r = revealed().find(x => x.pub && x.pub.id === p.id);
+  if(r) chips.push(`<span class="chip time">🕒 ${hm(slotStartMin(r.slot))} on the night</span>`);
   if(p.food) chips.push('<span class="chip food">🍲 Food stop</span>');
   return `${mediaHTML(p)}<div class="feature-body">${kicker ? `<p class="kicker">${kicker}</p>` : ''}<h2>${esc(p.name)}</h2>
     <p class="addr">${esc(p.area)}${p.opens ? `. Open ${esc(p.opens)} to ${esc(p.closes)}` : ''}.</p>${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}
