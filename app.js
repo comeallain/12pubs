@@ -111,6 +111,10 @@ function plan(){
 const slotStartMin = slot => toMin((S && S.crawl && S.crawl.start) || '15:30') + 30 * Math.min(slot - 1, 6) + 45 * Math.max(0, slot - 7);
 const myCheckins = () => (S && S.checkins || []).filter(c => c.mine);
 const myAt = slot => myCheckins().find(c => c.slot === slot);
+/* Everyone's photos from the night, in route order then time order. */
+const shots = slot => (S && S.checkins || []).filter(c => c.photo && (slot == null || c.slot === slot))
+  .sort((a, b) => a.slot - b.slot || String(a.at).localeCompare(String(b.at)));
+const thumbsHTML = (list, key) => list.map((c, i) => `<button type="button" class="shot" data-shot="${i}" data-shots="${key}" aria-label="${esc(c.who)}'s photo at ${esc(c.pub)}"><img src="${esc(photoUrl(c.photo))}" alt="" loading="lazy" onerror="this.parentNode.remove()"></button>`).join('');
 function dayInfo(){
   const date = (S && S.crawl && S.crawl.date) || '2026-12-02';
   const days = Math.round((new Date(date + 'T12:00:00') - new Date(todayKey() + 'T12:00:00')) / 864e5);
@@ -209,7 +213,7 @@ function viewKey(){
 async function refresh(quiet){
   if(!email) return;
   try{
-    const next = await rpc('crawl_state_v3', {p_email: email, p_pin: pin || null});
+    const next = await rpc('crawl_state_v4', {p_email: email, p_pin: pin || null});
     S = next;
     if(!PREVIEW) store.set('state', S);
     if(pin){ try{ admin = await rpc('admin_state', {p_pin: pin}); }catch(e){ if(e.server){ admin = null; pin = null; store.del('pin'); } } }
@@ -303,6 +307,8 @@ function renderRoute(){
   const swapped = P.filter(s => s.swapped_from);
   if(swapped.length) h += `<div class="banner swap">🔁 <div>${swapped.map(s => `<b>${esc(s.swapped_from)}</b> is out. <b>${esc(s.pub.name)}</b> is in at ${hm(s.start)}.`).join('<br>')}</div></div>`;
   if(S.preview) h += `<div class="banner">🔑 <div><b>Admin preview.</b> Everyone else still sees the doors. Clear your practice check-ins in Admin before the night.</div></div>`;
+  const all = shots();
+  if(days < 0 && all.length) h += `<h2 class="section-h">Photos from the night</h2><p class="gallery-note">${plural(all.length, 'photo', 'photos')} from ${plural(new Set(all.map(c => c.who)).size, 'person', 'people')}. Tap one to see it big.</p><div class="gallery">${thumbsHTML(all, 'all')}</div><h2 class="section-h">The route</h2>`;
   h += '<div class="route">';
   P.forEach((s, i) => { h += stopHTML(s, i, cur); });
   const last = P[P.length - 1];
@@ -334,13 +340,14 @@ function stopHTML(s, i, cur){
   if(mine) status = `<p class="did">✓ Checked in ${new Date(mine.at).toTimeString().slice(0, 5)} <button type="button" data-undo="${s.slot}">Undo</button></p>`;
   else if(queued) status = '<p class="did">Saved on your phone. Sends when you get signal.</p>';
   const showBtn = !done && (isNow || isPractice() || (past && cur !== 99));
+  const here = shots(s.slot), strip = here.length ? `<div class="strip">${thumbsHTML(here, s.slot)}</div>` : '';
   const actions = isNow ? `<div class="actions">${done ? '' : checkinBtn(s)}<a class="btn ghost" href="${dirLink(p)}" target="_blank" rel="noopener">Directions</a></div>`
     : showBtn && isPractice() ? `<div class="actions">${checkinBtn(s)}</div>`
     : showBtn ? `<button class="late" type="button" data-checkin="${s.slot}">📸 Missed it? Check in late</button>` : '';
   return `<article class="stop${isNow ? ' now' : ''}${done ? ' done' : ''}${past ? ' past' : ''}" id="slot-${s.slot}">
     <span class="mini-door" style="--dc:${doorColour(s.slot)}"><i></i><b>${s.slot}</b></span>
     <div class="stop-main"><button type="button" class="stop-head" data-pub-slot="${s.slot}"><span class="time">${hm(s.start)}</span><span class="name">${esc(p.name)}</span>${i ? `<span class="walk">${s.walk} min walk</span>` : ''}</button>
-      ${body}${status}${actions}</div></article>`;
+      ${body}${status}${actions}${strip}</div></article>`;
 }
 
 /* sheets: lock the page behind them so iPhone scrolling stays inside the sheet */
@@ -376,6 +383,32 @@ function openLook(p){
 }
 function closeLook(){ if(!looking) return; looking = false; $('svView').hidden = true; $('svFrame').src = 'about:blank'; unlockPage(); }
 $('svDone').onclick = closeLook;
+
+/* photo viewer: full screen, swipe or arrow through a list of shots */
+let lb = null;
+function openShot(list, i){
+  if(!list.length) return;
+  if(!lb) lockPage();
+  lb = {list, i: (i + list.length) % list.length};
+  const c = lb.list[lb.i];
+  $('lbImg').src = photoUrl(c.photo);
+  $('lbWho').textContent = c.who;
+  $('lbWhere').textContent = c.pub + (c.at ? ', ' + new Date(c.at).toTimeString().slice(0, 5) : '');
+  $('lbCount').textContent = (lb.i + 1) + ' of ' + lb.list.length;
+  $('lbPrev').hidden = $('lbNext').hidden = lb.list.length < 2;
+  $('lightbox').hidden = false;
+}
+function closeShot(){ if(!lb) return; lb = null; $('lightbox').hidden = true; $('lbImg').src = ''; unlockPage(); }
+$('lbClose').onclick = closeShot;
+$('lbPrev').onclick = () => lb && openShot(lb.list, lb.i - 1);
+$('lbNext').onclick = () => lb && openShot(lb.list, lb.i + 1);
+$('lightbox').addEventListener('click', e => { if(e.target === $('lightbox') || e.target.classList.contains('lb-stage')) closeShot(); });
+let lbX = null;
+$('lightbox').addEventListener('touchstart', e => { lbX = e.touches[0].clientX; }, {passive: true});
+$('lightbox').addEventListener('touchend', e => {
+  if(lbX === null || !lb) return; const dx = e.changedTouches[0].clientX - lbX; lbX = null;
+  if(Math.abs(dx) > 50) openShot(lb.list, lb.i + (dx < 0 ? 1 : -1));
+});
 
 /* map */
 let map = null, mapLayer = null, meMarker = null, watchId = null;
@@ -626,7 +659,7 @@ async function flushQueue(){
       try{ await sendCheckin(j); await queueDel(j.slot); delete pending[j.slot]; toast('Sent your saved check-in. 🍺'); }
       catch(e){ if(e.server){ await queueDel(j.slot); delete pending[j.slot]; } break; }
     }
-    if(jobs.length){ S = await rpc('crawl_state_v3', {p_email: email, p_pin: pin || null}).catch(() => S); store.set('state', S); render(); }
+    if(jobs.length){ S = await rpc('crawl_state_v4', {p_email: email, p_pin: pin || null}).catch(() => S); store.set('state', S); render(); }
   }finally{ flushing = false; }
 }
 window.addEventListener('online', () => { flushQueue(); refresh(); });
@@ -643,13 +676,16 @@ $('ring').addEventListener('click', () => go('doors'));
 const allPubs = () => [...revealed().map(r => r.pub), ...(S && S.subs || []), S && S.after].filter(Boolean);
 function findPub(slot){ const r = revealed().find(x => x.slot === slot); return r && r.pub; }
 document.addEventListener('click', async e => {
+  const sh = e.target.closest('[data-shot]'); if(sh){ const k = sh.dataset.shots; openShot(shots(k === 'all' ? null : +k), +sh.dataset.shot); return; }
   const c = e.target.closest('[data-checkin]'); if(c){ openSheet(+c.dataset.checkin); return; }
   const ps = e.target.closest('[data-pub-slot]'); if(ps){ const slot = +ps.dataset.pubSlot, p = findPub(slot), d = drops()[slot - 1]; if(p) openPub(p, S.locked ? `Door ${slot}, opened ${esc(longDay(d))}` : `Pub ${slot} of 12`); return; }
   const pi = e.target.closest('[data-pub-id]'); if(pi){ const p = allPubs().find(x => x.id === pi.dataset.pubId); if(p) openPub(p, S.after && p.id === S.after.id ? 'After party' : 'On the subs bench'); return; }
   const lk = e.target.closest('[data-look]'); if(lk){ const p = allPubs().find(x => x.id === lk.dataset.look); if(p) openLook(p); return; }
   const u = e.target.closest('[data-undo]'); if(u){ try{ await rpc('undo_check_in', {p_email: email, p_slot: +u.dataset.undo}); toast('Check-in removed.'); refresh(); }catch(err){ toast('Couldn\'t undo. Try again with signal.'); } }
 });
-document.addEventListener('keydown', e => { if(e.key === 'Escape'){ if(looking) closeLook(); else if(!$('pubSheet').hidden) closePub(); else if(!$('sheet').hidden) closeSheet(); } });
+document.addEventListener('keydown', e => {
+  if(lb){ if(e.key === 'Escape') closeShot(); else if(e.key === 'ArrowLeft') openShot(lb.list, lb.i - 1); else if(e.key === 'ArrowRight') openShot(lb.list, lb.i + 1); return; }
+  if(e.key === 'Escape'){ if(looking) closeLook(); else if(!$('pubSheet').hidden) closePub(); else if(!$('sheet').hidden) closeSheet(); } });
 setInterval(() => { if(email && document.visibilityState === 'visible' && navigator.onLine) refresh(); else if(S) renderTop(); }, 20000);
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && email) refresh(); });
 window.app = {refresh, render, go, get S(){ return S; },

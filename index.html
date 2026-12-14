@@ -32,7 +32,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=44">
+<link rel="stylesheet" href="app.css?v=45">
 </head>
 <body>
 
@@ -112,9 +112,16 @@
   <p class="viewer-hint">Drag to look around. Tap Done to go back.</p>
 </div>
 
+<!-- PHOTO VIEWER -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lbWho" hidden>
+  <div class="lb-bar"><span><b id="lbWho"></b><small id="lbWhere"></small></span><button class="btn brass small" id="lbClose" type="button">Done</button></div>
+  <div class="lb-stage"><img id="lbImg" alt=""></div>
+  <div class="lb-nav"><button class="btn ghost small" id="lbPrev" type="button" aria-label="Previous photo">‹ Back</button><span id="lbCount"></span><button class="btn ghost small" id="lbNext" type="button" aria-label="Next photo">Next ›</button></div>
+</div>
+
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=42"></script>
+<script src="app.js?v=43"></script>
 </body>
 </html>
